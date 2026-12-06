@@ -37,6 +37,7 @@ button{cursor:pointer;touch-action:manipulation}
 .btn.dan{background:transparent;color:var(--neg);border:1px solid var(--line)}
 .btn.sm{padding:8px 14px;min-height:40px;font-size:14px;border-radius:12px;flex:none}
 .btn.full{width:100%}
+.acts{display:flex;flex-direction:column;gap:6px;flex:none}
 .btn:disabled{opacity:.45;cursor:default}
 .link{background:none;border:0;color:var(--acc);font-weight:700;padding:8px 0}
 .list{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -207,20 +208,21 @@ function delta(a,b,m,inverse){if(!b)return`<div class="sub">${a?"sem base em ":"
  const p=(a-b)/Math.abs(b)*100,good=inverse?p<=0:p>=0;return`<div class="sub"><b class="${good?"pos":"neg"}">${p>=0?"▲":"▼"} ${Math.abs(p).toFixed(0)}%</b> vs ${mName(m,{month:"short"})}</div>`}
 const mnav=(m,act)=>`<div class="mnav"><button data-act="${act}" data-v="-1" aria-label="Mês anterior">‹</button><b>${mName(m)}</b><button data-act="${act}" data-v="1" aria-label="Próximo mês" ${m>=curMonth()?"disabled":""}>›</button></div>`;
 const active=()=>Object.values(S.prods).filter(p=>!p.archived).sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
-function prodRows(list){return`<div class="list">${list.map(p=>`<div class="row"><button class="hit" data-act="prod" data-id="${p.id}">${thumb(p)}<span class="grow"><span class="name">${esc(p.name)}</span><br><span class="sub num">${R(p.price)} · ${p.stock} em estoque</span> ${low(p)}</span></button><button class="btn sm pri" data-act="sell" data-id="${p.id}" ${p.stock<=0?"disabled":""}>Vender</button></div>`).join("")}</div>`}
+function prodRows(list){return`<div class="list">${list.map(p=>`<div class="row"><button class="hit" data-act="prod" data-id="${p.id}">${thumb(p)}<span class="grow"><span class="name">${esc(p.name)}</span><br><span class="sub num">${R(p.price)} · ${p.stock} em estoque</span> ${low(p)}</span></button><span class="acts"><button class="btn sm pri" data-act="sell" data-id="${p.id}" ${p.stock<=0?"disabled":""}>Vender</button><button class="btn sm" data-act="edit" data-id="${p.id}" aria-label="Editar ${esc(p.name)}">Editar</button></span></div>`).join("")}</div>`}
 function moveRow(x){const p=S.prods[x.pid],n=esc(p?.name||x.name||"");let t,s,v,c="";
  if(x.type==="sale"){t=n;s=`Venda · ${x.qty} un · ${esc(x.pay)}${x.paid?"":" (a receber)"}`;v="+"+R(x.total);c="pos"}
  else if(x.type==="buy"){t=n;s=`Compra · ${x.qty} un · ${R(buyV(x)/x.qty)} cada`;v="−"+R(buyV(x))}
  else if(x.type==="exp"){t=esc(x.desc);s="Despesa";v="−"+R(x.value);c="neg"}
  else{t=n;s=`Ajuste de estoque · ${x.qty>0?"+":""}${x.qty} un`;v=x.loss?"−"+R(x.loss):"";c="neg"}
  return`<div class="row"><button class="hit" data-act="move" data-doc="${x.doc}" data-id="${x.id}"><span class="grow"><span class="name">${t}</span><br><span class="sub">${dBR(x.date)} · ${s}</span></span><b class="num ${c}">${v}</b></button></div>`}
-const PERIODS=[["hoje","Hoje"],["7d","7 dias"],["mes","Este mês"],["ant","Mês passado"],["ano","Ano"]];
+const PERIODS=[["hoje","Hoje"],["7d","7 dias"],["mes","Este mês"],["ant","Mês passado"],["ano","Ano"],["tudo","Todo o período"]];
 let per="mes",metric="rev",pickBar=null;
 const addD=(d,n)=>{const[y,m,dd]=d.split("-").map(Number),x=new Date(y,m-1,dd+n);return x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate())};
 const range=(f,t)=>{const l=[];for(let d=f;d<=t;d=addD(d,1))l.push(d);return l};
 const lastDay=m=>addD(addM(m,1)+"-01",-1);
 /* período atual e o anterior equivalente, para comparar o mesmo número de dias */
 function period(k){const t=today(),m=curMonth();
+ if(k==="tudo"){const f=S.moves.length?S.moves[0].date:t,b=[];for(let x=f.slice(0,7);x<=m;x=addM(x,1))b.push(x);return{from:f,to:t,pf:"0000-00-00",pt:"0000-00-00",title:"todo o período",vs:"",short:"",noCmp:true,chart:"Vendas por mês",buckets:b}}
  if(k==="hoje")return{from:t,to:t,pf:addD(t,-1),pt:addD(t,-1),title:"hoje",vs:"ontem",short:"ontem",chart:"Últimos 7 dias",buckets:range(addD(t,-6),t)};
  if(k==="7d")return{from:addD(t,-6),to:t,pf:addD(t,-13),pt:addD(t,-7),title:"últimos 7 dias",vs:"nos 7 dias antes",short:"7 dias antes",chart:"Vendas por dia",buckets:range(addD(t,-6),t)};
  if(k==="mes"){const pm=addM(m,-1),same=pm+t.slice(7),end=lastDay(pm),pt=t===lastDay(m)||same>end?end:same;return{from:m+"-01",to:t,pf:pm+"-01",pt,title:mName(m,{month:"long"}),vs:"no mês anterior",short:mName(pm,{month:"short"}),chart:"Vendas por dia",buckets:range(m+"-01",t)}}
@@ -240,7 +242,7 @@ const V={
  inicio(){const a=S.all,list=active();
   if(!list.length&&!S.moves.length)return`<h1>Venvanse</h1><div class="card empty"><b>Cadastre seu primeiro produto</b>Informe nome, quantidade, custo total e preço. O app calcula o custo por unidade, o estoque e o lucro.<br><button class="btn pri full" data-act="new">Cadastrar produto</button>${demo?"":'<button class="link" data-act="demo">Ver um exemplo preenchido</button>'}</div><div style="text-align:center"><button class="link" data-act="backup">Restaurar um backup</button></div>`;
   const P=period(per),c=agg(P.from,P.to),o=agg(P.pf,P.pt);
-  const vs=(x,y)=>{if(!y)return`<div class="sub">nada ${P.vs}</div>`;const d=(x-y)/Math.abs(y)*100;return`<div class="sub"><b class="${d>=0?"pos":"neg"}">${d>=0?"▲":"▼"} ${Math.abs(d).toFixed(0)}%</b> vs ${P.short}</div>`};
+  const vs=(x,y)=>{if(P.noCmp)return"";if(!y)return`<div class="sub">nada ${P.vs}</div>`;const d=(x-y)/Math.abs(y)*100;return`<div class="sub"><b class="${d>=0?"pos":"neg"}">${d>=0?"▲":"▼"} ${Math.abs(d).toFixed(0)}%</b> vs ${P.short}</div>`};
   /* gráfico: um valor por dia (ou por mês no ano) */
   const bk=P.buckets.map(k=>({k,...(k.length===7?agg(k+"-01",k+"-31"):agg(k,k))}));
   const sel=bk.find(x=>x.k===pickBar)||[...bk].reverse().find(x=>x.n)||bk[bk.length-1];
@@ -344,7 +346,7 @@ function editProduct(id){const p=id?S.prods[id]:null;let photo=p?.photo||"";
   (p?"":`<div class="grid2">${field("Quantidade comprada","qty",N_)}${field("Custo total (R$)","total",M_)}</div>`)+
   `<div class="grid2">${field("Preço de venda (cada)","price",M_,p?mIn(p.price):"")}${field("Avisar quando restar","min",N_,p?p.min:"2")}</div>`+
   (p?"":field("Data da compra","date",'type="date"',today())+'<div class="card" id="preview"><span class="sub">Preencha quantidade, custo total e preço para ver o custo por unidade e o lucro.</span></div>')+
-  `<label class="field"><span>Foto (opcional)</span><input type="file" accept="image/*" id="f_photo"></label>`,
+  `<label class="field"><span>Foto (opcional)</span><input type="file" accept="image/*" id="f_photo"></label>`+(p?buyList(id):""),
   p?"Salvar alterações":"Cadastrar produto",f=>{
    const name=f.name.value.trim(),price=money(f.price.value),min=int(f.min.value||0);
    if(!name)return fail("Digite o nome do produto.");
@@ -359,6 +361,7 @@ function editProduct(id){const p=id?S.prods[id]:null;let photo=p?.photo||"";
    const pid=id||uid();write("p_"+pid,prodDoc({...(p||{}),name,cat:f.cat.value.trim(),price,cost,min,photo}));
    if(qty>0)addMove({type:"buy",pid,name,qty,total,unit:cost,date:f.date.value});
    done(p?"Produto atualizado":"Produto cadastrado")});
+ if(p)$("#panel form").insertAdjacentHTML("afterend",`<button class="btn dan full" style="margin-top:12px" data-act="delprod" data-id="${id}">Excluir produto</button>`);
  $("#f_photo").onchange=e=>{const file=e.target.files[0];if(!file)return;const img=new Image(),url=URL.createObjectURL(file);
   img.onload=()=>{const c=document.createElement("canvas");c.width=c.height=180;const s=Math.min(img.width,img.height);c.getContext("2d").drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,180,180);photo=c.toDataURL("image/jpeg",.72);URL.revokeObjectURL(url);toast("Foto pronta")};
   img.onerror=()=>toast("Não consegui abrir essa foto.");img.src=url};
@@ -367,6 +370,30 @@ function editProduct(id){const p=id?S.prods[id]:null;let photo=p?.photo||"";
   const u=t/n,line=(l,val,c="")=>`<div class="split"><span>${l}</span><b class="num ${c}">${val}</b></div>`;
   pv.innerHTML=line("Custo por unidade",R(u))+(v>=0?line("Lucro por unidade",R(v-u),v<u?"neg":"pos")+line("Se vender tudo, entra",R(v*n))+line("Lucro total previsto",R(v*n-t),v*n<t?"neg":"pos"):"")}
 }
+function buyList(id){const l=S.moves.filter(x=>x.pid===id&&x.type==="buy").reverse();
+ return`<div class="field"><span>Compras: quantidade e custo total</span>${l.length?`<div class="list">${l.map(x=>`<div class="row"><span class="grow"><b class="num">${x.qty} un · ${R(buyV(x))}</b><br><span class="sub">${dBR(x.date)} · ${R(buyV(x)/x.qty)} cada</span></span><button type="button" class="btn sm" data-act="editbuy" data-doc="${x.doc}" data-id="${x.id}">Corrigir</button></div>`).join("")}</div><span style="font-weight:400">Salve as outras alterações antes de corrigir uma compra.</span>`:`<button type="button" class="btn" data-act="restock" data-id="${id}">Adicionar compra</button>`}</div>`}
+function editBuy(doc,id){const x=docs()[doc]?.items[id];if(!x)return;const p=S.prods[x.pid];
+ form("Corrigir compra",`<div class="sub">${esc(p?.name||x.name)}</div><div class="grid2">${field("Quantidade comprada","qty",N_,x.qty)}${field("Custo total (R$)","total",M_,mIn(buyV(x)))}</div>${field("Data da compra","date",'type="date"',x.date)}<div class="card" id="preview"></div><p class="sub" style="margin:0">O lucro das vendas deste produto é recalculado.</p>`,"Salvar correção",f=>{
+  const qty=int(f.qty.value),total=money(f.total.value),date=f.date.value;
+  if(!(qty>0))return fail("Informe quantas unidades comprou.");if(!(total>=0))return fail("Informe quanto pagou no total da compra.");
+  if(!date||date>today())return fail("Escolha uma data até hoje.");
+  if(p&&p.stock-x.qty+qty<0)return fail(`Você já usou mais unidades que isso. O mínimo para esta compra é ${x.qty-p.stock}.`);
+  if(!canWrite())return;
+  const n={...x,qty,total,unit:Math.round(total/qty),date};
+  if(date.slice(0,7)===x.date.slice(0,7))write(doc,{items:{...docs()[doc].items,[id]:n}});
+  else{delMove(doc,id);addMove(n)}
+  recost(x.pid);done("Compra corrigida")});
+ const upd=()=>{const n=int($("#f_qty").value),t=money($("#f_total").value);$("#preview").innerHTML=n>0&&t>=0?`<div class="split"><span>Custo por unidade</span><b class="num">${R(t/n)}</b></div>`:'<span class="sub">Preencha quantidade e custo total.</span>'};
+ $("#panel form").oninput=upd;upd()}
+/* refaz o custo médio do produto em ordem de data e atualiza o custo gravado em vendas e perdas */
+function recost(pid){compute();let stock=0,avg=null,last=null;const changed={};
+ for(const x of S.moves){if(x.pid!==pid)continue;let n=null;
+  if(x.type==="buy"){const v=buyV(x);avg=stock>0&&avg!=null?(stock*avg+v)/(stock+x.qty):v/x.qty;stock+=x.qty;last=Math.round(v/x.qty)}
+  else{if(avg!=null){if(x.type==="sale"){const c=Math.round(avg*x.qty);if(c!==x.cost)n={cost:c}}else if(x.qty<0){const c=Math.round(-x.qty*avg);if(c!==x.loss)n={loss:c}}}
+   stock+=x.type==="sale"?-x.qty:x.qty}
+  if(n)(changed[x.doc]||(changed[x.doc]={}))[x.id]=n}
+ for(const k in changed){const items={...docs()[k].items};for(const i in changed[k])items[i]={...items[i],...changed[k][i]};write(k,{items})}
+ const d=docs()["p_"+pid];if(d&&last!=null&&d.cost!==last)write("p_"+pid,{...d,cost:last})}
 function sell(id){const p=S.prods[id];if(!p)return;if(p.stock<=0)return toast("Sem estoque. Reponha antes de vender.");
  form("Vender "+esc(p.name),`<div class="sub">${p.stock} em estoque</div>
   <div class="field"><span>Quantidade</span><div class="step"><button type="button" data-act="step" data-v="-1" aria-label="Diminuir">−</button><input id="f_qty" name="qty" ${N_} value="1" aria-label="Quantidade"><button type="button" data-act="step" data-v="1" aria-label="Aumentar">+</button></div></div>
@@ -418,7 +445,7 @@ function moveSheet(doc,id){const x=docs()[doc]?.items[id];if(!x)return;const p=S
  if(x.type==="sale")lines.push(["Total",R(x.total)],["Lucro",R(x.total-x.cost)],["Pagamento",x.pay+(x.paid?"":" (a receber)")],["Cliente",x.client||"—"]);
  if(x.type==="buy")lines.push(["Custo total",R(buyV(x))],["Custo por unidade",R(buyV(x)/x.qty)]);
  if(x.type==="exp")lines.push(["Valor",R(x.value)]);
- sheet(kind,`<div class="stack"><div class="list">${lines.map(([a,b])=>`<div class="row"><span class="grow sub">${a}</span><b>${esc(b)}</b></div>`).join("")}</div>
+ sheet(kind,`<div class="stack">${x.type==="buy"?`<button class="btn pri full" data-act="editbuy" data-doc="${doc}" data-id="${id}">Corrigir compra</button>`:""}<div class="list">${lines.map(([a,b])=>`<div class="row"><span class="grow sub">${a}</span><b>${esc(b)}</b></div>`).join("")}</div>
  ${x.type==="sale"&&!x.paid?`<button class="btn pri full" data-act="paid" data-doc="${doc}" data-id="${id}">Marcar como recebido</button>`:""}
  <button class="btn dan full" data-act="delmove" data-doc="${doc}" data-id="${id}">Excluir lançamento</button></div>`)}
 
@@ -478,7 +505,7 @@ document.addEventListener("click",e=>{
   owed(){tab="historico";histType="owed";render();scrollTo(0,0)},
   step(){const i=$("#f_qty");i.value=Math.max(1,(int(i.value)||0)+Number(v));i.dispatchEvent(new Event("input",{bubbles:true}))},
   pay(){b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))},
-  move:()=>moveSheet(doc,id),
+  move:()=>moveSheet(doc,id),editbuy:()=>editBuy(doc,id),
   paid(){if(!canWrite())return;const d=docs()[doc];write(doc,{items:{...d.items,[id]:{...d.items[id],paid:true}}});done("Pagamento recebido")},
   delmove(){const x=docs()[doc].items[id];ask("Excluir lançamento?",x.type==="sale"?"O estoque e os valores voltam como se a venda não tivesse acontecido.":"O estoque e os valores serão recalculados.","Excluir",()=>{if(!canWrite())return;delMove(doc,id);done("Lançamento excluído")})},
   arch(){if(!canWrite())return;write("p_"+id,prodDoc({...S.prods[id],archived:true}));done("Produto arquivado")},
