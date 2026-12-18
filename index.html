@@ -216,7 +216,7 @@ function moveRow(x){const p=S.prods[x.pid],n=esc(p?.name||x.name||"");let t,s,v,
  else{t=n;s=`Ajuste de estoque · ${x.qty>0?"+":""}${x.qty} un`;v=x.loss?"−"+R(x.loss):"";c="neg"}
  return`<div class="row"><button class="hit" data-act="move" data-doc="${x.doc}" data-id="${x.id}"><span class="grow"><span class="name">${t}</span><br><span class="sub">${dBR(x.date)} · ${s}</span></span><b class="num ${c}">${v}</b></button></div>`}
 const PERIODS=[["hoje","Hoje"],["7d","7 dias"],["mes","Este mês"],["ant","Mês passado"],["ano","Ano"],["tudo","Todo o período"]];
-let per="mes",metric="rev",pickBar=null;
+let per="hoje",metric="rev",pickBar=null;
 const addD=(d,n)=>{const[y,m,dd]=d.split("-").map(Number),x=new Date(y,m-1,dd+n);return x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate())};
 const range=(f,t)=>{const l=[];for(let d=f;d<=t;d=addD(d,1))l.push(d);return l};
 const lastDay=m=>addD(addM(m,1)+"-01",-1);
@@ -409,7 +409,7 @@ function sell(id){const p=S.prods[id];if(!p)return;if(p.stock<=0)return toast("S
    if(!canWrite())return;
    const pay=$("#panel [data-act=pay][aria-pressed=true]").dataset.v;
    const r=addMove({type:"sale",pid:id,name:p.name,qty:v.qty,total:v.total,cost:v.cost,pay,paid:pay!=="Fiado",client:f.client.value.trim(),date:f.date.value});
-   const left=p.stock-v.qty;done(`Venda de ${R(v.total)} registrada. Restam ${left}.`,()=>delMove(r.doc,r.id))});
+   const left=p.stock-v.qty;if(pay==='Pix'&&v.total>0){close();render();pixSheet(v.total,'Venda registrada. Cobre '+(v.qty>1?v.qty+' × ':'')+p.name)}else done(`Venda de ${R(v.total)} registrada. Restam ${left}.`,()=>delMove(r.doc,r.id))});
  function calc(){const qty=int($("#f_qty").value),price=money($("#f_price").value),disc=$("#f_disc").value.trim()?money($("#f_disc").value):0,total=qty*price-disc;return{qty,price,disc,total,cost:Math.round(qty*p.avg)}}
  const upd=()=>{const v=calc(),ok=v.qty>0&&v.price>=0&&v.disc>=0;$("#preview").innerHTML=ok?`<div class="split"><span>Total da venda</span><b class="val">${R(v.total)}</b></div><div class="split"><span class="sub">Lucro desta venda</span><b class="${v.total<v.cost?"neg":"pos"}">${R(v.total-v.cost)}</b></div>`:'<span class="sub">Informe quantidade e preço.</span>'};
  $("#panel form").oninput=upd;upd();
@@ -446,6 +446,7 @@ function moveSheet(doc,id){const x=docs()[doc]?.items[id];if(!x)return;const p=S
  if(x.type==="buy")lines.push(["Custo total",R(buyV(x))],["Custo por unidade",R(buyV(x)/x.qty)]);
  if(x.type==="exp")lines.push(["Valor",R(x.value)]);
  sheet(kind,`<div class="stack">${x.type==="buy"?`<button class="btn pri full" data-act="editbuy" data-doc="${doc}" data-id="${id}">Corrigir compra</button>`:""}<div class="list">${lines.map(([a,b])=>`<div class="row"><span class="grow sub">${a}</span><b>${esc(b)}</b></div>`).join("")}</div>
+ ${x.type==="sale"&&x.total>0?`<button class="btn full" data-act="cobrar" data-doc="${doc}" data-id="${id}">Cobrar com Pix</button>`:""}
  ${x.type==="sale"&&!x.paid?`<button class="btn pri full" data-act="paid" data-doc="${doc}" data-id="${id}">Marcar como recebido</button>`:""}
  <button class="btn dan full" data-act="delmove" data-doc="${doc}" data-id="${id}">Excluir lançamento</button></div>`)}
 
@@ -466,8 +467,38 @@ function csv(){const cell=v=>{let s=String(v??"");if(typeof v==="string"&&/^[=+\
   else if(x.type==="exp")rows.push([dBR(x.date),"Despesa",name,"",n(x.value)]);
   else rows.push([dBR(x.date),"Ajuste",name,x.qty,"",n(x.loss)])}
  return"﻿"+rows.map(r=>r.map(cell).join(";")).join("\r\n")}
+/* ---------- Pix (mensagem de cobrança) ---------- */
+function normKey(type,raw){
+ if(type==="cpf"){const d=raw.replace(/\D/g,"");return d.length===11||d.length===14?d:""}
+ if(type==="tel"){const d=raw.replace(/\D/g,"");if(raw.trim().startsWith("+"))return d.length>=12&&d.length<=13?"+"+d:"";if(d.length===10||d.length===11)return"+55"+d;if((d.length===12||d.length===13)&&d.startsWith("55"))return"+"+d;return""}
+ if(type==="email")return/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)?raw.toLowerCase():"";
+ return/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)?raw.toLowerCase():""}
+const PIXT={cpf:"CPF/CNPJ",tel:"Telefone",email:"E-mail",rand:"Aleatória"};
+const pixCfg=()=>{const p=docs().pix;return p&&p.key?p:null};
+let pixCtx=null;
+function pixText(){const c=pixCfg(),v=(pixCtx.amount/100).toFixed(2).replace(".",",")+" R$",h=c.holder??"Raquel Cardoso Marques",bk=c.bank??"Wise";
+ return`🏦 *Valor ${v}*\n\n${h?"Titular do Pix: "+h+"\n":""}${bk?"Banco: "+bk+"\n":""}\n🔑 *Chave Pix:*\n${c.key}`}
+function pixConfig(after){const c=docs().pix||{type:"email",key:"",holder:"Raquel Cardoso Marques",bank:"Wise"};
+ form("Configurar Pix",`<p class="sub" style="margin:0">Estes dados aparecem na mensagem que você copia para o cliente.</p>
+  <div class="field"><span>Tipo da chave</span><div class="chips">${Object.entries(PIXT).map(([k,l])=>`<button type="button" class="chip" data-act="ktype" data-v="${k}" aria-pressed="${k===c.type}">${l}</button>`).join("")}</div></div>
+  ${field("Chave Pix","key",'autocomplete="off" autocapitalize="off" maxlength="80"',c.key)}
+  ${field("Titular do Pix","holder",'autocomplete="off" maxlength="60"',c.holder??"Raquel Cardoso Marques")}
+  ${field("Banco","bank",'autocomplete="off" maxlength="40"',c.bank??"Wise")}`,"Salvar",f=>{
+  const type=$("#panel [data-act=ktype][aria-pressed=true]").dataset.v,key=normKey(type,f.key.value.trim());
+  if(!key)return fail({cpf:"CPF com 11 números ou CNPJ com 14.",tel:"Telefone com DDD, por exemplo 91 98888-7777.",email:"E-mail inválido.",rand:"Cole a chave aleatória completa."}[type]);
+  if(!canWrite())return;write("pix",{type,key,holder:f.holder.value.trim(),bank:f.bank.value.trim()});
+  if(after){close();render();after()}else done("Pix configurado")})}
+function pixSheet(amount,label){pixCtx={amount,label:label||""};
+ if(!pixCfg())return pixConfig(()=>pixSheet(amount,label));
+ sheet("Cobrar com Pix",`<div class="stack"><div class="sub" style="text-align:center">${esc(label||"")}</div>
+  <label class="field"><span>Mensagem para o cliente</span><textarea id="pixcode" readonly rows="8">${esc(pixText())}</textarea></label>
+  <button class="btn pri full" data-act="pixall">Copiar mensagem</button>
+  <button class="btn full" data-act="pixcfg">Alterar chave Pix</button></div>`)}
+async function pixCopy(text,ok){const t=$("#pixcode");try{await navigator.clipboard.writeText(text);toast(ok)}catch(e){let d=false;try{const a=document.createElement("textarea");a.value=text;a.style.cssText="position:fixed;opacity:0";document.body.append(a);a.select();d=document.execCommand("copy");a.remove()}catch(x){}
+ if(d)toast(ok);else{t.select();t.setSelectionRange(0,99999);toast("Segure no texto e toque em Copiar.")}}}
+
 function backup(){sheet("Backup e planilha",`<div class="stack"><p class="sub" style="margin:0">Guarde uma cópia de vez em quando. O arquivo de backup recupera tudo; a planilha abre no Excel ou Numbers.</p>
- <button class="btn pri full" data-act="export">Salvar backup</button><button class="btn full" data-act="csv">Baixar planilha (CSV)</button>
+ <button class="btn pri full" data-act="export">Salvar backup</button><button class="btn full" data-act="csv">Baixar planilha (CSV)</button><button class="btn full" data-act="pixcfg">Configurar chave Pix</button>
  <label class="field"><span>Restaurar backup (substitui os dados atuais)</span><input type="file" id="imp" accept=".json,application/json"></label></div>`);
  $("#imp").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),d=validate(j);
    ask("Restaurar backup?",`Os dados atuais serão substituídos por ${Object.keys(d).filter(k=>k.startsWith("p_")).length} produto(s) do arquivo.`,"Substituir meus dados",()=>{
@@ -481,6 +512,7 @@ function validate(j){if(j?.app!=="minhas-vendas"||!j.docs)throw 0;const int_=Num
     if(x.total!=null&&!int_(x.total))throw 0;
     const need={sale:["qty","total","cost"],buy:["qty","unit"],exp:["value"],adj:["qty","loss"]}[x.type];if(!need||!need.every(f=>int_(x[f])))throw 0}
    out[k]={items:v.items}}
+  else if(k==="pix"){if(!["cpf","tel","email","rand"].includes(v.type)||typeof v.key!=="string"||v.key.length>100)throw 0;out[k]={type:v.type,key:v.key,...(typeof v.holder==="string"?{holder:v.holder.slice(0,60)}:{}),...(typeof v.bank==="string"?{bank:v.bank.slice(0,40)}:{})}}
   else throw 0}
  return out}
 
@@ -498,7 +530,9 @@ document.addEventListener("click",e=>{
  const b=e.target.closest("[data-act]");if(!b||b.disabled)return;const{act,v,id,doc}=b.dataset;
  const A={
   tab(){tab=v;q="";filter="todos";if(v==="historico"&&histType==="owed")histType="todos";render();scrollTo(0,0)},
-  close,new:()=>editProduct(),edit:()=>editProduct(id),sell:()=>sell(id),prod:()=>product(id),restock:()=>restock(id),adjust:()=>adjust(id),expense,backup,
+  close,pixcfg:()=>pixConfig($("#pixcode")?()=>pixSheet(pixCtx.amount,pixCtx.label):null),pixall:()=>pixCopy(pixText(),"Mensagem copiada. Cole na conversa."),
+  ktype(){b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))},cobrar(){const x=docs()[doc]?.items[id];if(x)pixSheet(x.total,"Venda de "+(x.name||"produto"))},
+  new:()=>editProduct(),edit:()=>editProduct(id),sell:()=>sell(id),prod:()=>product(id),restock:()=>restock(id),adjust:()=>adjust(id),expense,backup,
   filter(){filter=v;render()},ht(){histType=v;render()},
   per(){per=v;pickBar=null;render()},metric(){metric=v;render()},bar(){pickBar=v;render()},
   hm(){histMonth=addM(histMonth,+v);render()},rm(){month=addM(month,+v);cmpA=cmpB=null;render()},pick(){month=v;cmpA=cmpB=null;render()},
